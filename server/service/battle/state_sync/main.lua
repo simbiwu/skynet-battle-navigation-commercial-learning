@@ -5,13 +5,17 @@ local navigation_api = require("flywow_navigation")
 local state_sync_config = require("config.state_sync")
 local state_sync_asset_config = require("config.state_sync_asset")
 skynet.start(function()
-    local profiles, err = navigation_api.load_navigation_profiles(state_sync_config.navigation_profiles)
+    -- 保存 load_navigation_profiles 的执行结果；失败码保留给当前调用流程处理。
+    local profiles_result = navigation_api.load_navigation_profiles(state_sync_config.navigation_profiles)
+    local profiles, err = profiles_result.value, not profiles_result.ok and profiles_result or nil
     if not profiles then
         skynet.error("STATE_BATTLE_START_FAILED navigation profiles code=", tostring(err and err.code))
         skynet.abort()
         return
     end
-    local map, map_error = navigation_api.load_map(state_sync_config.map_path)
+    -- 保存 load_map 的执行结果；失败码保留给当前调用流程处理。
+    local map_result = navigation_api.load_map(state_sync_config.map_path)
+    local map, map_error = map_result.value, not map_result.ok and map_result or nil
     if not map then
         skynet.error("STATE_BATTLE_START_FAILED map load code=", tostring(map_error and map_error.code))
         skynet.abort()
@@ -46,6 +50,7 @@ skynet.start(function()
     cluster.open(state_sync_config.battle_node, 64)
     cluster.register("state_dispatch", dispatch)
     local shutdown_coordinator = skynet.newservice("admin/lesson3_shutdown_coordinator")
+    -- 保存 call 的执行结果；失败码保留给当前调用流程处理。
     local configure_result = skynet.call(shutdown_coordinator, "lua", "configure", {
         profile = "state_sync",
         role = "battle",

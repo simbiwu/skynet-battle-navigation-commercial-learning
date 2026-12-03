@@ -1,5 +1,7 @@
 # FlyWow Navigation Build and Battle Runtime Chain
 
+> 当前 Navigation Lua API 已统一为 FlyWowResult：先检查 result.ok，再读取 result.value 或 result.code/message/details。Context 与 Path 方法同样适用；close 成功 value 为 nil。下文涉及旧 Native 函数名、Registry 版本选择及历史运行输出的走读保留为历史分析，当前实现以 FlyWow navigation/CONTRACT.md 为准。
+
 本文说明 Navigation 从构建到 Battle 运行时调用的完整链路，按实际执行顺序组织。
 
 ## 1. 相关目录
@@ -342,9 +344,9 @@ server/service/battle/battle_worker.lua
 Battle 进程启动时，navigation_query 先从 config.battle.profiles 调用 load_profiles 一次，再加载静态地图。每次模拟开始只创建本场 Context：
 
 ~~~lua
-local context, err = battle_nav.new_context(
-    snapshot.map_id,
-    snapshot.map_version)
+local context_result = battle_nav.new_context(snapshot.map_id)
+assert(context_result.ok, context_result.message)
+local context = context_result.value -- 当前 Battle 独占 Context，固定已加载地图。
 ~~~
 
 Context 持有本次 Battle 的可变状态：

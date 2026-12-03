@@ -46,7 +46,9 @@ function M.start(navigation_query_config_input)
 
     local loaded_map_ids = {}
     for _, path in ipairs(navigation_query_config.maps) do
-        local loaded, err = battle_nav.load_map(path)
+        -- 保存 load_map 的执行结果；失败码保留给当前调用流程处理。
+        local loaded_result = battle_nav.load_map(path)
+        local loaded, err = loaded_result.value, not loaded_result.ok and loaded_result or nil
         assert(loaded, err and (err.code .. ": " .. err.message) or "load_map failed")
         assert(loaded_map_ids[loaded.map_id] == nil,
                "duplicate map_id in startup navigation maps")
@@ -63,18 +65,20 @@ function M.query(request)
         return result_error("BAD_REQUEST", "missing map identity or position")
     end
 
-    local ok, value, err = pcall(
+    -- 保存 Navigation 的执行结果；失败码保留给当前调用流程处理。
+    local ok, query_result = pcall(
         battle_nav.query_cell,
         request.map_id,
         request.map_version,
         request.position)
     if not ok then
-        skynet.error("battle_nav.query_cell panic: ", value)
+        skynet.error("battle_nav.query_cell panic: ", query_result)
         return result_error("INTERNAL_ERROR", "native query failed")
     end
-    if not value then
-        return result_error(err.code or "INTERNAL_ERROR", err.message)
+    if not query_result.ok then
+        return result_error(query_result.code or "INTERNAL_ERROR", query_result.message)
     end
+    local value = query_result.value -- 查询成功载荷；网络响应合同保持不变。
 
     return {
         result = RESULT.OK,

@@ -64,16 +64,16 @@ end
 
 local function air_box(s, u)
     if u.hp == 0 then
-        assert(s.context:remove_air_obstacle({ handle = u.instance_id }))
+        assert((s.context:remove_air_obstacle({ handle = u.instance_id })).value)
         return
     end
     local p = u.position
-    local radius = assert(s.context:unit_radius_mm(u.unit_profile_id))
-    assert(s.context:set_air_obstacle({
+    local radius = assert((s.context:unit_radius_mm(u.unit_profile_id)).value)
+    assert((s.context:set_air_obstacle({
         handle = u.instance_id,
         min = { x_mm = p.x_mm - radius, y_mm = p.y_mm, z_mm = p.z_mm - radius },
         max = { x_mm = p.x_mm + radius, y_mm = p.y_mm + u.hitbox_height_mm, z_mm = p.z_mm + radius },
-    }))
+    })).value)
 end
 
 --- create失败时关闭已创建Context；返回nil,error，不泄漏半场Battle。
@@ -81,7 +81,9 @@ end
 ---@return StateRuntime|nil
 ---@return table|nil
 function M.create(id)
-    local ctx, err = navigation_api.new_context(1001)
+    -- 保存 new_context 的执行结果；失败码保留给当前调用流程处理。
+    local ctx_result = navigation_api.new_context(1001)
+    local ctx, err = ctx_result.value, not ctx_result.ok and ctx_result or nil
     if not ctx then
         return nil, err
     end
@@ -126,7 +128,7 @@ function M.create(id)
         assert(
             math.type(profile.movement.speed_mm_per_sec) == "integer"
                 and profile.movement.speed_mm_per_sec > 0
-                and profile.movement.speed_mm_per_sec <= 60 * assert(ctx:cell_size_mm()),
+                and profile.movement.speed_mm_per_sec <= 60 * assert((ctx:cell_size_mm()).value),
             "INVALID_MOVE_SPEED"
         )
         for id, skill in ipairs(state_sync_config.skills) do
@@ -161,7 +163,9 @@ function M.create(id)
         end
         for i, pos in ipairs(positions) do
             local uid = i == 1 and 1001 or 2000 + i - 1
-            local placed, place_error = ctx:place_unit(profile.unit_id, uid, pos)
+            -- 保存 place_unit 的执行结果；失败码保留给当前调用流程处理。
+            local placed_result = ctx:place_unit(profile.unit_id, uid, pos)
+            local placed, place_error = placed_result.value, not placed_result.ok and placed_result or nil
             assert(placed, place_error and place_error.code)
             local u = {
                 instance_id = uid,
@@ -296,7 +300,7 @@ local function damage(s, caster, target, skill, cast_seq)
         hp = target.hp,
     })
     if target.hp == 0 then
-        assert(s.context:release_unit(target.instance_id))
+        assert((s.context:release_unit(target.instance_id)).value)
         air_box(s, target)
         target.path = nil
         emit(s, { kind = "DEATH", actor_id = target.instance_id })
@@ -384,7 +388,7 @@ local function move_player(s, u, input)
     local target = copy(u.position)
     target.x_mm = target.x_mm + input.x * step
     target.z_mm = target.z_mm + input.z * step
-    local moved = s.context:move_unit(u.unit_profile_id, u.instance_id, u.position, target)
+    local moved = (s.context:move_unit(u.unit_profile_id, u.instance_id, u.position, target)).value
     if moved then
         u.position = moved
         air_box(s, u)
@@ -408,24 +412,26 @@ local function ai(s, u, budget)
     end
     if s.tick >= u.repath and budget.remaining > 0 then
         budget.remaining = budget.remaining - 1
-        u.path = s.context:find_path_to_unit_range(
+        u.path = (s.context:find_path_to_unit_range(
             u.unit_profile_id,
             u.position,
             target.unit_profile_id,
             target.position,
             u.instance_id
-        )
+        )).value
         u.repath = s.tick + 30 -- 500ms重规划；失败也等待，避免每Tick全图查询。
     end
     if u.path then
         local stride = s.tick * u.speed // 60 - (s.tick - 1) * u.speed // 60
-        local v, err = s.context:advance_path({
+        -- 保存 advance_path 的执行结果；失败码保留给当前调用流程处理。
+        local v_result = s.context:advance_path({
             unit_id = u.unit_profile_id,
             unit_instance_id = u.instance_id,
             path = u.path,
             from_world = u.position,
             distance_mm = stride,
         })
+        local v, err = v_result.value, not v_result.ok and v_result or nil
         if not v then
             error(err.code)
         end
@@ -446,7 +452,8 @@ local function bolts(s)
             local age = s.tick - b.born
             next_pos[axis] = next_pos[axis] + (age + 1) * speed // 60 - age * speed // 60
         end
-        local hit, err = s.context:sweep_air({
+        -- 保存 sweep_air 的执行结果；失败码保留给当前调用流程处理。
+        local hit_result = s.context:sweep_air({
             from = b.position,
             to = next_pos,
             body = {
@@ -456,6 +463,7 @@ local function bolts(s)
             exclude_handle = b.caster_id,
             check_terrain = true,
         })
+        local hit, err = hit_result.value, not hit_result.ok and hit_result or nil
         if not hit then
             if err.code ~= "OUT_OF_BOUNDS" then
                 error(err.code)

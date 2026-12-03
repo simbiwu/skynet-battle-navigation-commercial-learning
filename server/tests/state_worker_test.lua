@@ -9,8 +9,8 @@ package.path = root
     .. package.path
 package.cpath = root .. "/third_party/skynet-flywow/build/native/?.so;" .. package.cpath
 local navigation_api = require("flywow_navigation")
-assert(navigation_api.load_navigation_profiles(require("config.navigation_profiles")))
-assert(navigation_api.load_map(root .. "/../shared/navigation/battle_1001/battle_1001.bmap"))
+assert((navigation_api.load_navigation_profiles(require("config.navigation_profiles"))).value)
+assert((navigation_api.load_map(root .. "/../shared/navigation/battle_1001/battle_1001.bmap")).value)
 local state_sync_config = require("config.state_sync")
 state_sync_config.max_battles = 2
 state_sync_config.retention_cs = 3
@@ -102,7 +102,8 @@ for n = 3, 154 do
     e.heartbeat()
 end
 assert(owned[1].closed and owned[2].closed, "terminal Battle must release Context immediately")
-local value, err = owned[1].context:cell_size_mm()
+local result = owned[1].context:cell_size_mm()
+local value, err = result.value, not result.ok and result or nil
 assert(value == nil and err.code == "CONTEXT_CLOSED")
 assert(
     call("resync", 1, { generation = 3 }, replacement).code == "NOT_FOUND",

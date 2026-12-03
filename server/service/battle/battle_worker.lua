@@ -12,7 +12,9 @@ local luapanda_debug = require "shared.debug.luapanda_debug"
 -- 为一次可序列化 snapshot 创建并独占 Context，然后连续模拟到结束。
 -- 成功返回 result；创建或核心失败返回 nil,error；核心阶段不 I/O、不 yield。
 local function simulate(snapshot, unit_profiles)
-    local context, err = battle_nav.new_context(snapshot.map_id)
+    -- 保存 new_context 的执行结果；失败码保留给当前调用流程处理。
+    local context_result = battle_nav.new_context(snapshot.map_id)
+    local context, err = context_result.value, not context_result.ok and context_result or nil
     if not context then
         return nil, {
             code = err and err.code or "CONTEXT_CREATE_FAILED",

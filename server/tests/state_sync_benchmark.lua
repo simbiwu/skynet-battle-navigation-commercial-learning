@@ -9,8 +9,8 @@ package.path = root
     .. package.path
 package.cpath = root .. "/third_party/skynet-flywow/build/native/?.so;" .. package.cpath
 local navigation_api = require("flywow_navigation")
-assert(navigation_api.load_navigation_profiles(require("config.navigation_profiles")))
-assert(navigation_api.load_map(root .. "/../shared/navigation/battle_1001/battle_1001.bmap"))
+assert((navigation_api.load_navigation_profiles(require("config.navigation_profiles"))).value)
+assert((navigation_api.load_map(root .. "/../shared/navigation/battle_1001/battle_1001.bmap")).value)
 local state_sync_runtime = require("battle.state_sync.runtime")
 for _, count in ipairs({ 1, 16, 32 }) do
     local states, times = {}, {}

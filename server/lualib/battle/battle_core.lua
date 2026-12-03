@@ -132,8 +132,8 @@ end
 -- Path userdata 只在 replan 点读取一次，复制成 Lua 连续世界点供后续 Tick 使用。
 local function copy_path_points(path)
     local points = {}
-    for i = 1, path:count() do
-        points[i] = path:world_point(i)
+    for i = 1, (path:count()).value do
+        points[i] = (path:world_point(i)).value
     end
     return points
 end
@@ -173,12 +173,14 @@ local function ensure_attack_path(state, context, self, target, attack_range_mm)
         return self.path ~= nil, false
     end
 
-    local path, err = context:find_path_to_unit_range(
+    -- 保存 find_path_to_unit_range 的执行结果；失败码保留给当前调用流程处理。
+    local path_result = context:find_path_to_unit_range(
         self.unit_id,
         self.position,
         target.unit_id,
         target.position,
         self.id)
+    local path, err = path_result.value, not path_result.ok and path_result or nil
     if not path then
         -- 动态拥堵或暂时 NO_PATH 不应该在 50ms 后再次全图 A*。
         self.path = nil
@@ -223,13 +225,15 @@ local function advance_move(state, context, self)
     if self.path == nil then return false end
 
     local budget = movement_budget(self, state.tick_ms)
-    local advanced, err = context:advance_path({
+    -- 保存 advance_path 的执行结果；失败码保留给当前调用流程处理。
+    local advanced_result = context:advance_path({
         unit_id = self.unit_id,
         unit_instance_id = self.id,
         path = self.path,
         from_world = self.position,
         distance_mm = budget,
     })
+    local advanced, err = advanced_result.value, not advanced_result.ok and advanced_result or nil
     if advanced == nil then
         error(string.format(
             "advance_path failed unit=%d code=%s message=%s",
@@ -273,7 +277,9 @@ local function try_attack(state, context, self, target, attack_range_mm)
     })
 
     if target.hp == 0 then
-        local released, release_error = context:release_unit(target.id)
+        -- 保存 release_unit 的执行结果；失败码保留给当前调用流程处理。
+        local released_result = context:release_unit(target.id)
+        local released, release_error = released_result.value, not released_result.ok and released_result or nil
         if not released then
             error(string.format(
                 "release_unit failed unit=%d code=%s message=%s",
@@ -373,7 +379,7 @@ function M.create(snapshot, context, unit_profiles)
     -- 数据准备：复制并排序单位，读取真实地图 Cell 尺寸。
     local units = sorted_units(snapshot)
     local cell_size_mm = integer_between(
-        context:cell_size_mm(), "cell_size_mm", 1, 1000000000)
+        (context:cell_size_mm()).value, "cell_size_mm", 1, 1000000000)
     -- Profile 由进程级 sharedata 按稳定 unit_id 索引；这里只验证存在，不把配置复制进 Battle。
     for _, unit in ipairs(units) do
         read_attack_range(unit_profiles, unit.unit_id)
@@ -383,7 +389,7 @@ function M.create(snapshot, context, unit_profiles)
         battle_id = assert(snapshot.battle_id),
         battle_version = snapshot.battle_version,
         map_id = snapshot.map_id,
-        map_version = integer_between(context:map_version(), "map_version", 1, 0x7fffffff),
+        map_version = integer_between((context:map_version()).value, "map_version", 1, 0x7fffffff),
         seed = snapshot.seed,
         tick_ms = snapshot.tick_ms,
         max_logic_ms = snapshot.max_logic_ms,
@@ -398,10 +404,12 @@ function M.create(snapshot, context, unit_profiles)
 
     -- 核心计算：把每个单位放入动态占位索引并归一化位置。
     for _, unit in ipairs(units) do
-        local normalized_position, err = context:place_unit(
+        -- 保存 place_unit 的执行结果；失败码保留给当前调用流程处理。
+        local normalized_position_result = context:place_unit(
             unit.unit_id,
             unit.id,
             unit.position)
+        local normalized_position, err = normalized_position_result.value, not normalized_position_result.ok and normalized_position_result or nil
         assert(normalized_position, string.format(
             "place_unit failed unit=%d code=%s message=%s",
             unit.id,

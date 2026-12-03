@@ -1,5 +1,7 @@
 # PART 5：BMAP 如何进入 Native 地图注册表
 
+> 当前 Navigation Lua API 已统一为 FlyWowResult：先检查 result.ok，再读取 result.value 或 result.code/message/details。Context 与 Path 方法同样适用；close 成功 value 为 nil。下文涉及旧 Native 函数名、Registry 版本选择及历史运行输出的走读保留为历史分析，当前实现以 FlyWow navigation/CONTRACT.md 为准。
+
 本节接着 PART 4 的 `query_logic.start(config)` 往下读：磁盘上的 `battle_1001.bmap` 怎样变成 C++ 内存中的地图，怎样登记供同进程的 Worker 使用，以及一次世界坐标查询怎样读到正确的 Cell。
 
 本节只使用当前新路径。Navigation 源码位于 FlyWow 的 `navigation/`；课程 Server 保留启动、配置和业务适配代码。Lua 局部变量仍叫 `battle_nav`，但它实际执行的是 `require "flywow_navigation"`。
@@ -720,7 +722,9 @@ local position =
     y_mm = 999999,
     z_mm = -8750,
 }
-local cell, err = battle_nav.query_cell(1001, 1, position)
+local query_result = battle_nav.query_cell(1001, 1, position)
+assert(query_result.ok, query_result.message)
+local cell = query_result.value
 ```
 
 Y 故意传了一个与地表不符的值，用来观察本接口的二维归格边界。
@@ -883,7 +887,9 @@ Native 返回高度 83 mm、Area 0、Clearance 5、walkable=true
 ```lua
 local battle_nav = require "flywow_navigation"
 -- NavigationContext 固定当前 map_id 对应的地图和当前 Profile 快照。
-local context, err = battle_nav.new_context(snapshot.map_id)
+local context_result = battle_nav.new_context(snapshot.map_id)
+assert(context_result.ok, context_result.message)
+local context = context_result.value -- 后续调用 Context 方法也先检查 ok。
 ```
 
 接着只读 Binding 的 `l_new_context`，本课只看地图取得这一段：
@@ -1030,14 +1036,15 @@ local position =
     y_mm = 999999,
     z_mm = -8750,
 }
-local cell, query_error = navigation.query_cell(1001, 1, position)
-assert(cell, query_error and query_error.message)
+local query_result = navigation.query_cell(1001, 1, position)
+assert(query_result.ok, query_result.message)
+local cell = query_result.value
 print("CELL", cell.grid_x, cell.grid_z, cell.cell_height_mm,
     cell.area, cell.clearance, cell.walkable)
 
-local duplicate, duplicate_error = navigation.load_map(arg[3])
-assert(duplicate == nil and duplicate_error.code == "DUPLICATE_MAP_VERSION")
-print("DUPLICATE", duplicate_error.code)
+local replacement = navigation.load_map(arg[3])
+assert(replacement.ok, replacement.message)
+print("RELOADED", replacement.value.map_id) -- 当前 Registry 支持校验后替换同 ID 地图。
 LUA
 
 ./third_party/skynet/3rd/lua/lua run/part05_map_probe.lua \

@@ -56,8 +56,9 @@ end
 
 skynet.start(function()
     sharedata.new("battle.unit_profiles", battle_config.unit_profiles)
-    local profiles_loaded, profiles_error =
-        battle_nav.load_navigation_profiles(battle_config.navigation_profiles)
+    -- 保存 load_navigation_profiles 的执行结果；失败码保留给当前调用流程处理。
+    local profiles_loaded_result = battle_nav.load_navigation_profiles(battle_config.navigation_profiles)
+    local profiles_loaded, profiles_error = profiles_loaded_result.value, not profiles_loaded_result.ok and profiles_loaded_result or nil
     assert(profiles_loaded,
            profiles_error and (profiles_error.code .. ": " .. profiles_error.message) or
                "load_navigation_profiles failed")

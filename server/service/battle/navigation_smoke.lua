@@ -8,19 +8,20 @@ local battle_nav = require "flywow_navigation"
 local sharedata = require "skynet.sharedata"
 local battle_config = require "config.battle"
 
--- 把 Binding 的 nil,{code,message} 合同变成可读的 Smoke 失败日志。
+-- 检查统一结果并提取载荷，失败时终止 Smoke。
 -- value/error 属于本次同步调用；成功返回原值，失败抛错终止此检查；不 I/O、不 yield。
-local function require_nav(value, err)
-    assert(value, err and (err.code .. ": " .. err.message) or "navigation call failed")
-    return value
+local function require_nav(result)
+    assert(result.ok, result.code and (result.code .. ": " .. result.message) or "navigation call failed")
+    return result.value
 end
 
 -- 等待同进程地图加载完成，然后在当前 Lua State 执行同步 Native 查询。
 -- 无参数；成功输出 marker；启动阶段可 yield，导航调用本身不 yield。
 skynet.start(function()
     sharedata.new("battle.unit_profiles", battle_config.unit_profiles)
-    local profiles_loaded, profiles_error =
-        battle_nav.load_navigation_profiles(battle_config.navigation_profiles)
+    -- 保存 load_navigation_profiles 的执行结果；失败码保留给当前调用流程处理。
+    local profiles_loaded_result = battle_nav.load_navigation_profiles(battle_config.navigation_profiles)
+    local profiles_loaded, profiles_error = profiles_loaded_result.value, not profiles_loaded_result.ok and profiles_loaded_result or nil
     assert(profiles_loaded,
            profiles_error and (profiles_error.code .. ": " .. profiles_error.message) or
                "load_navigation_profiles failed")
@@ -46,9 +47,9 @@ skynet.start(function()
         900,
         1001))
 
-    print("PATH_OK count=", path:count(), " length_mm=", path:length_mm())
-    for i = 1, path:count() do
-        local p = path:world_point(i)
+    print("PATH_OK count=", (path:count()).value, " length_mm=", (path:length_mm()).value)
+    for i = 1, (path:count()).value do
+        local p = (path:world_point(i)).value
         print(i, p.x_mm, p.y_mm, p.z_mm)
     end
 

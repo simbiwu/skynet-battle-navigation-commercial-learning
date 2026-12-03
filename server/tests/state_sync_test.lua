@@ -9,8 +9,8 @@ package.path = root
     .. package.path
 package.cpath = root .. "/third_party/skynet-flywow/build/native/?.so;" .. package.cpath
 local navigation_api = require("flywow_navigation")
-assert(navigation_api.load_navigation_profiles(require("config.navigation_profiles")))
-local loaded = assert(navigation_api.load_map(root .. "/../shared/navigation/battle_1001/battle_1001.bmap"))
+assert((navigation_api.load_navigation_profiles(require("config.navigation_profiles"))).value)
+local loaded = assert((navigation_api.load_map(root .. "/../shared/navigation/battle_1001/battle_1001.bmap")).value)
 assert(loaded.content_sha256 == require("config.state_sync_asset").map_hash)
 local state_sync_runtime = require("battle.state_sync.runtime")
 local a = assert(state_sync_runtime.create(1))
@@ -48,14 +48,16 @@ state_sync_runtime.disconnect(a)
 assert(a.consumed == a.received and next(a.inputs) == nil)
 state_sync_runtime.close(a)
 state_sync_runtime.close(a)
-local value, error_value = a.context:cell_size_mm()
+-- 保存 cell_size_mm 的执行结果；失败码保留给当前调用流程处理。
+local value_result = a.context:cell_size_mm()
+local value, error_value = value_result.value, not value_result.ok and value_result or nil
 assert(value == nil and error_value.code == "CONTEXT_CLOSED")
 -- 三种正式技能从Cast入口进入，伤害由Server产生，重复请求不重复结算。
 local c = assert(state_sync_runtime.create(3))
 local player, enemy = c.units[1], c.units[2]
-assert(c.context:release_unit(enemy.instance_id))
+assert((c.context:release_unit(enemy.instance_id)).value)
 enemy.position = assert(
-    c.context:place_unit(
+    (c.context:place_unit(
         enemy.unit_profile_id,
         enemy.instance_id,
         {
@@ -63,9 +65,9 @@ enemy.position = assert(
             y_mm = player.position.y_mm,
             z_mm = player.position.z_mm,
         }
-    )
+    )).value
 )
-assert(c.context:set_air_obstacle({
+assert((c.context:set_air_obstacle({
     handle = enemy.instance_id,
     min = {
         x_mm = enemy.position.x_mm - 200,
@@ -77,7 +79,7 @@ assert(c.context:set_air_obstacle({
         y_mm = enemy.position.y_mm + 1000,
         z_mm = enemy.position.z_mm + 200,
     },
-}))
+})).value)
 assert(
     state_sync_runtime.accept_cast(c, { cast_seq = 1, skill_id = 1, target_id = enemy.instance_id }).code
         == "QUEUED"
