@@ -19,7 +19,7 @@ local function worker_for(id)
     return module_state.worker_handles[id % #module_state.worker_handles + 1]
 end
 local function reply(route, data)
-    local ok, err = pcall(cluster.send, state_sync_config.gateway_node, "@state_proxy", "send_data", {
+    local ok, err = pcall(cluster.send, state_sync_config.gateway_node, "@state_proxy", "send_response", {
         gateway_epoch = route.gateway_epoch,
         connection_id = route.connection_id,
         command_id    = route.command_id,

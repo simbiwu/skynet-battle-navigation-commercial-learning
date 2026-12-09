@@ -8,7 +8,7 @@ local frame_sync_config = require "config.frame_sync"
 local flywow_result = require "flywow_result"
 local module_state =
 {
-    gateway_service_handle = nil, -- 组合根绑定的本地 Gateway Service，只由此 Proxy 投递消息。
+    gateway_service_handle = nil, -- 组合根绑定的本地 Gateway 对外入口；Proxy 统一提交回复、Push 和关闭。
     shutdown_coordinator_handle = nil, -- 唯一被授权关闭 Proxy 的本进程 Service。
     diagnostics =
     {
@@ -36,6 +36,7 @@ local function forward(command, payload)
         module_state.diagnostics.cluster_send_errors = module_state.diagnostics.cluster_send_errors + 1
         skynet.error("FRAME_PROXY_FORWARD_FAILED ", tostring(err))
     end
+    return ok
 end
 
 skynet.start(function()
@@ -55,7 +56,7 @@ skynet.start(function()
 
     --- 跨 Service 合同：start/bind/shutdown 返回 FlyWowResult；异步数据命令仅在同步 call 时回传结果。
     ---@param session integer Skynet RPC session；0 表示异步 send，没有可回复的调用方。
-    ---@param source integer 当前命令发送方的 Service handle，用于验证 Gateway 所属身份。
+    ---@param source integer 当前命令发送方的 Service handle，用于 shutdown 控制；业务消息方向由命令确定。
     ---@param command string Proxy 接受的跨 Service 控制或数据命令。
     ---@param payload any 对应命令的消息 record；异步请求由发送方固定字段合同。
     skynet.dispatch("lua", function(session, source, command, payload)
@@ -112,7 +113,7 @@ skynet.start(function()
             end
             skynet.retpack(flywow_result.success())
             skynet.exit()
-        elseif command == "send_data" then
+        elseif command == "send_data" or command == "send_response" then
             if module_state.gateway_service_handle == nil or type(payload) ~= "table" or
                 type(payload.data) ~= "table" then
                 local failure = flywow_result.failure("FRAME_DATA_INVALID", "Gateway data is unavailable or malformed")
@@ -123,7 +124,7 @@ skynet.start(function()
                 end
                 return
             end
-            if source == module_state.gateway_service_handle then
+            if command == "send_data" then
                 if not forward("send_data", payload) then
                     if session ~= 0 then
                         skynet.retpack(flywow_result.failure(
@@ -159,11 +160,11 @@ skynet.start(function()
                 skynet.retpack(flywow_result.success())
             end
         elseif command == "gateway_disconnect" then
-            if module_state.gateway_service_handle == nil or source ~= module_state.gateway_service_handle then
+            if module_state.gateway_service_handle == nil then
                 if session ~= 0 then
-                    skynet.retpack(flywow_result.failure("FRAME_DISCONNECT_SOURCE_INVALID", "untrusted disconnect source"))
+                    skynet.retpack(flywow_result.failure("FRAME_GATEWAY_NOT_BOUND", "Gateway is not bound"))
                 else
-                    skynet.error("FRAME_DISCONNECT_SOURCE_INVALID")
+                    skynet.error("FRAME_GATEWAY_NOT_BOUND")
                 end
                 return
             end

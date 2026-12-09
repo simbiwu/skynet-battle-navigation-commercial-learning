@@ -199,7 +199,7 @@ local function forward_data(payload)
         cluster.send,
         battle_process_config.cluster.gateway_node,
         "@" .. battle_process_config.cluster.gateway_proxy_service,
-        "send_data",
+        "send_response",
         {
             gateway_epoch = payload.gateway_epoch,
             connection_id = payload.connection_id,

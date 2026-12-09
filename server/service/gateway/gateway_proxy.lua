@@ -1,5 +1,5 @@
 --- 职责：在 Gateway 与 Battle 进程之间转发已解码的业务数据。
---- 边界：Server Runtime Adapter；只保存 Gateway Service handle 和 Cluster 配置。
+--- 边界：Server Runtime Adapter；保存 Gateway handle 和 Cluster 配置，按命令区分请求与回包。
 --- 输入/输出：send_data 请求/响应数据，close 连接控制；不保存业务请求状态。
 --- 不负责：不解析协议、不编码 Protobuf、不等待业务结果、不判断业务超时或成功失败。
 
@@ -202,8 +202,8 @@ skynet.start(function()
 
     --- Service RPC 合同：配置命令返回 FlyWowResult；send_data/close 只在同步 call 时回传结果。
     ---@param session integer Skynet RPC session；0 表示异步 send，没有可回复的调用方。
-    ---@param source integer 当前消息发送方的 Service handle，用于确认 Gateway 通知来源。
-    ---@param command string 本 Proxy 支持的 start/bind_gateway/shutdown/send_data/close/disconnect 命令。
+    ---@param source integer Skynet 提供的内部发送方 handle；数据方向由命令确定。
+    ---@param command string 本 Proxy 支持的 start/bind_gateway/shutdown/send_data/send_response/close/gateway_disconnect 命令。
     ---@param data any 当前命令 payload；每条命令的字段合同在对应分支校验。
     skynet.dispatch("lua", function(session, source, command, data)
         if command == "start" then
@@ -219,7 +219,7 @@ skynet.start(function()
                 skynet.exit()
             end
             return
-        elseif command == "send_data" then
+        elseif command == "send_data" or command == "send_response" then
             if not module_state.is_started or module_state.gateway_service_handle == nil then
                 if session ~= 0 then
                     skynet.retpack(flywow_result.failure("GATEWAY_PROXY_NOT_READY", "gateway proxy is not ready"))
@@ -239,7 +239,7 @@ skynet.start(function()
                 return
             end
 
-            if source == module_state.gateway_service_handle then
+            if command == "send_data" then
                 local forwarded = forward_to_battle(data) -- Gateway 入站请求的异步远端投递状态。
                 if session ~= 0 then
                     if forwarded then
@@ -261,11 +261,11 @@ skynet.start(function()
             end
             return
         elseif command == "gateway_disconnect" then
-            if source ~= module_state.gateway_service_handle or module_state.gateway_service_handle == nil then
+            if module_state.gateway_service_handle == nil then
                 if session ~= 0 then
-                    skynet.retpack(flywow_result.failure("GATEWAY_DISCONNECT_SOURCE_INVALID", "untrusted disconnect source"))
+                    skynet.retpack(flywow_result.failure("GATEWAY_PROXY_NOT_READY", "gateway proxy is not ready"))
                 else
-                    skynet.error("GATEWAY_DISCONNECT_SOURCE_INVALID")
+                    skynet.error("GATEWAY_PROXY_NOT_READY")
                 end
                 return
             end

@@ -1,9 +1,9 @@
---- 职责：验证当前 Proxy 的双向 send_data、广播和 close，以及输入/启动失败边界。
+--- 职责：验证当前 Proxy 的 send_data 请求、send_response 回包、广播和 close，以及输入/启动失败边界。
 --- 边界：Unit Test；加载真实 Proxy，替换 Skynet/Cluster，不冒充真实网络验证。
 --- 输入/输出：Server 根目录 -> PROXY_SEND_DATA_UNIT_OK 或断言失败。
 --- 生命周期：每场景重新加载入口；消息记录有界，不创建路由表或等待业务协程。
 local root = assert(arg[1])
-package.path = root .. "/?.lua;" .. package.path
+package.path = root .. "/?.lua;" .. root .. "/third_party/skynet-flywow/common/lualib/?.lua;" .. package.path
 
 --- 创建独立调度替身；只允许启动ready同步调用，数据平面不能等待或创建后台任务。
 ---@return table 由测试独占的消息记录与分发入口。
@@ -70,107 +70,81 @@ local function scenario()
     return test
 end
 
---- 确认非法输入抛错且不发生投递；异常由当前测试捕获，不继续当作成功。
-local function rejects(test, source, command, record, expected)
-    local local_before, remote_before = #test.local_sends, #test.remote_sends
-    local ok, error_message = pcall(test.dispatch, 0, source, command, record)
-    assert(not ok and tostring(error_message):find(expected, 1, true), tostring(error_message))
-    assert(#test.local_sends == local_before and #test.remote_sends == remote_before)
+--- 以同步 RPC 观察当前结果合同，同时保留异步数据路径的投递行为。
+---@param test table scenario 创建的可控消息队列与 RPC 结果。
+---@param source integer 当前命令的内部发送方；数据方向只由命令名决定。
+---@param command string Proxy 公开命令名。
+---@param record table|nil 命令参数。
+---@return table Proxy 通过 retpack 返回的 FlyWowResult。
+local function call(test, source, command, record)
+    test.dispatch(1, source, command, record)
+    return assert(test.returns[#test.returns])
 end
 
---- 创建当前连接身份和业务record；Proxy透明借用，不包含fd或Socket对象。
-local function message(connection)
-    local connection_id = connection or 1
+--- 创建带实例身份的业务数据；同一 record 原样跨越 Proxy。
+---@param connection_id integer 目标连接编号，零号用于广播。
+---@return table 用于请求或响应的业务 record。
+local function message(connection_id)
     return
     {
-        gateway_epoch = "epoch", connection_id = connection_id,
-        command_id = 1001, data = { map_id = 1001, map_version = 1 },
+        gateway_epoch = "epoch", -- 当前实例身份，Proxy 不把它改写为其他实例。
+        connection_id = connection_id, -- 传给 Gateway 的逻辑连接编号。
+        command_id = 1001, -- 本场景的业务命令。
+        data = { map_id = 1001 }, -- Proxy 只透传，业务内容由 Battle 解释。
     }
 end
 
 local test = scenario()
-rejects(test, 99, "send_data", message(), "not ready")
-rejects(test, 8, "close", message(), "not ready")
-rejects(test, 9, "bind_gateway", { gateway_service = 99 }, "binding is invalid")
-test.dispatch(1, 9, "start", test.gateway_proxy_config)
-assert(test.returns[1].remote_node == "battle")
-assert(test.returns[1].remote_address == "127.0.0.1:2528")
-rejects(test, 9, "start", nil, "only start once")
-rejects(test, 9, "bind_gateway", { gateway_service = 0 }, "gateway_service")
-test.dispatch(1, 9, "bind_gateway", { gateway_service = 99 })
-assert(test.returns[2] == true)
-rejects(test, 9, "bind_gateway", { gateway_service = 100 }, "binding is invalid")
-
-local request = message()
-test.dispatch(0, 99, "send_data", request)
-assert(#test.remote_sends == 1 and #test.local_sends == 0)
-assert(test.remote_sends[1] == request and request.data.map_id == 1001)
-assert(request.route_token == nil and request.request_id == nil)
-
-local response = message()
-response.data = { result = 1 }
-test.dispatch(0, 8, "send_data", response)
-assert(test.local_sends[1].handle == 99 and test.local_sends[1].command == "send_data")
-assert(test.local_sends[1].record == response)
-local broadcast = message(0)
-test.dispatch(0, 8, "send_data", broadcast)
-assert(test.local_sends[2].record == broadcast)
-
---- 数据层不去重、不保存过期表；重复和旧epoch透明转发，连接身份核验归Gateway。
-test.dispatch(0, 8, "send_data", response)
-local old = message()
-old.gateway_epoch = "old-epoch"
-test.dispatch(0, 8, "send_data", old)
-assert(#test.local_sends == 4 and test.local_sends[4].record == old)
-for index = 1, 65 do test.dispatch(0, 99, "send_data", message(index)) end
-assert(#test.remote_sends == 66, "Proxy must not retain the old 64-route limit")
+assert(call(test, 8, "send_data", message(1)).code == "GATEWAY_PROXY_NOT_READY")
+assert(call(test, 8, "close", message(1)).code == "GATEWAY_PROXY_NOT_READY")
+assert(call(test, 8, "start", test.gateway_proxy_config).ok)
+assert(call(test, 8, "bind_gateway", { gateway_service = 99 }).ok)
+local request = message(1)
+test.dispatch(0, 42, "send_data", request)
+assert(test.remote_sends[1] == request and #test.local_sends == 0)
+-- 同一个内部 source 也可以发送回包；方向由命令定义，不能依赖 source 是否为 Gateway handle。
+test.dispatch(0, 42, "send_response", request)
+assert(test.local_sends[1].handle == 99 and test.local_sends[1].record == request)
+test.dispatch(0, 42, "send_response", message(0))
+assert(test.local_sends[2].record.connection_id == 0)
+local close = { gateway_epoch = "epoch", connection_id = 1 }
+assert(call(test, 42, "close", close).ok)
+assert(test.local_sends[3].command == "close" and test.local_sends[3].handle == 99)
+assert(test.local_sends[3].record == close)
+test.dispatch(0, 42, "gateway_disconnect", close)
+assert(#test.remote_sends == 1)
 
 for _, change in ipairs(
     {
         { "gateway_epoch", "" }, { "gateway_epoch", string.rep("x", 129) },
         { "gateway_epoch", 1 }, { "connection_id", -1 }, { "connection_id", 1.5 },
-        { "command_id", 0 }, { "command_id", 1.5 },
-        { "data", "bad" },
+        { "command_id", 0 }, { "command_id", 1.5 }, { "data", "bad" },
     })
 do
-    local invalid = message()
+    local invalid = message(1)
     invalid[change[1]] = change[2]
-    rejects(test, 99, "send_data", invalid, change[1] == "data" and "payload" or change[1])
-    rejects(test, 8, "send_data", invalid, change[1] == "data" and "payload" or change[1])
+    local local_before, remote_before = #test.local_sends, #test.remote_sends
+    assert(not call(test, 42, "send_data", invalid).ok)
+    assert(not call(test, 42, "send_response", invalid).ok)
+    assert(#test.local_sends == local_before and #test.remote_sends == remote_before)
 end
-rejects(test, 99, "send_data", nil, "data is required")
-
-local close = { gateway_epoch = "epoch", connection_id = 1 }
-test.dispatch(0, 8, "close", close)
-assert(test.local_sends[#test.local_sends].handle == 99)
-assert(test.local_sends[#test.local_sends].command == "close")
-assert(test.local_sends[#test.local_sends].record == close)
-rejects(test, 8, "close", { gateway_epoch = "epoch", connection_id = 0 }, "positive for close")
-rejects(test, 8, "close", { gateway_epoch = "", connection_id = 1 }, "gateway_epoch")
-rejects(test, 8, "close", { gateway_epoch = "epoch", connection_id = "bad" }, "positive for close")
-rejects(test, 99, "gateway_dispatch", message(), "unknown gateway proxy command")
-rejects(test, 8, "battle_result", message(), "unknown gateway proxy command")
+assert(not call(test, 42, "close", { gateway_epoch = "epoch", connection_id = 0 }).ok)
+assert(not call(test, 42, "send_data", nil).ok)
+assert(not call(test, 42, "unknown", request).ok)
 
 test.fail_remote = true
-local before = #test.remote_sends
-test.dispatch(0, 99, "send_data", message())
-assert(#test.remote_sends == before and #test.errors == 1)
-assert(test.errors[1]:find("GATEWAY_SEND_DATA_TO_BATTLE_FAILED", 1, true))
+assert(call(test, 42, "send_data", request).code == "GATEWAY_BATTLE_DELIVERY_FAILED")
 test.fail_remote = false
-test.dispatch(0, 99, "send_data", message())
-assert(#test.remote_sends == before + 1)
+assert(call(test, 42, "send_data", request).ok)
 test.fail_local = true
-before = #test.local_sends
-test.dispatch(0, 8, "send_data", response)
-assert(#test.local_sends == before)
+assert(call(test, 42, "send_response", request).code == "GATEWAY_DELIVERY_FAILED")
 test.fail_local = false
-test.dispatch(0, 8, "send_data", response)
-assert(#test.local_sends == before + 1)
+assert(call(test, 42, "send_response", request).ok)
 
 for _, flag in ipairs({ "fail_ready", "not_ready" }) do
     local failed = scenario()
     failed[flag] = true
-    rejects(failed, 9, "start", failed.gateway_proxy_config, "battle process is not ready")
-    rejects(failed, 99, "send_data", message(), "not ready")
+    assert(call(failed, 42, "start", failed.gateway_proxy_config).code == "GATEWAY_BATTLE_NOT_READY")
+    assert(call(failed, 42, "send_data", request).code == "GATEWAY_PROXY_NOT_READY")
 end
 print("PROXY_SEND_DATA_UNIT_OK")

@@ -8,7 +8,7 @@ local skynet = require "skynet.manager"
 local module_state = {
     configured = false,
     shutting_down = false,
-    handles = nil,
+    shutdown_handles = nil, -- configure 注入的 Query、Manager 和 Dispatch handles，停机时按依赖顺序调用。
 }
 
 local function configure(shutdown_handles)
@@ -18,7 +18,7 @@ local function configure(shutdown_handles)
         math.type(shutdown_handles.battle_mgr) == "integer" and
         math.type(shutdown_handles.dispatcher) == "integer",
         "invalid battle shutdown handles")
-    module_module_state.shutdown_handles = shutdown_handles
+    module_state.shutdown_handles = shutdown_handles
     module_state.configured = true
     cluster.register("battle_shutdown", skynet.self())
     return true

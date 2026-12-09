@@ -15,14 +15,10 @@ local module_state =
 }
 
 --- 转发可信 Gateway 的 QueryCell 请求，并把原连接身份带回响应。
----@param source integer 实际发送 Service；必须等于已注入 Gateway handle。
 ---@param command string Gateway 的 send_data 或 gateway_disconnect 命令。
 ---@param payload table|nil Gateway 解码后的 record；本函数只读取并转发，不跨请求保存。
----@return FlyWowResult<nil> 转发成功返回 success；来源、命令、消息或 Query RPC 无效时返回稳定错误。
-local function dispatch(source, command, payload)
-    if source ~= module_state.gateway_service_handle then
-        return flywow_result.failure("NAV_GATEWAY_SOURCE_INVALID", "untrusted local Gateway source")
-    end
+---@return FlyWowResult<nil> 转发成功返回 success；命令、消息或 Query RPC 无效时返回稳定错误。
+local function dispatch(command, payload)
     if command == "gateway_disconnect" then
         return flywow_result.success()
     end
@@ -77,8 +73,8 @@ skynet.start(function()
         return
     end
 
-    skynet.dispatch("lua", function(session, source, command, payload)
-        local dispatch_result = dispatch(source, command, payload) -- 当前 Gateway 通知的转发结果。
+    skynet.dispatch("lua", function(session, _, command, payload)
+        local dispatch_result = dispatch(command, payload) -- 当前 Gateway 通知的转发结果。
         if session ~= 0 then
             skynet.retpack(dispatch_result)
         elseif not dispatch_result.ok then

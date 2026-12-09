@@ -34,7 +34,7 @@ end
 skynet.start(function()
     --- 跨 Service 合同：start/bind/shutdown 返回 FlyWowResult；数据转发在同步 call 时返回投递结果。
     ---@param session integer Skynet RPC session；0 表示异步 send，没有可回复的调用方。
-    ---@param source integer 当前命令发送方的 Service handle，用于验证 Gateway 所属身份。
+    ---@param source integer 当前命令发送方的 Service handle，用于 shutdown 控制；业务消息方向由命令确定。
     ---@param command string Proxy 接受的跨 Service 控制或数据命令。
     ---@param payload any 对应命令的消息 record；异步请求由发送方固定字段合同。
     skynet.dispatch("lua", function(session, source, command, payload)
@@ -91,7 +91,7 @@ skynet.start(function()
             end
             skynet.retpack(flywow_result.success())
             skynet.exit()
-        elseif command == "send_data" then
+        elseif command == "send_data" or command == "send_response" then
             if module_state.gateway_service_handle == nil or type(payload) ~= "table" or
                 type(payload.data) ~= "table" then
                 if session ~= 0 then
@@ -101,7 +101,7 @@ skynet.start(function()
                 end
                 return
             end
-            if source == module_state.gateway_service_handle then
+            if command == "send_data" then
                 if not forward("send_data", payload) then
                     if session ~= 0 then
                         skynet.retpack(flywow_result.failure(
@@ -134,11 +134,11 @@ skynet.start(function()
                 skynet.retpack(flywow_result.success())
             end
         elseif command == "gateway_disconnect" then
-            if module_state.gateway_service_handle == nil or source ~= module_state.gateway_service_handle then
+            if module_state.gateway_service_handle == nil then
                 if session ~= 0 then
-                    skynet.retpack(flywow_result.failure("STATE_DISCONNECT_SOURCE_INVALID", "untrusted disconnect source"))
+                    skynet.retpack(flywow_result.failure("STATE_GATEWAY_NOT_BOUND", "Gateway is not bound"))
                 else
-                    skynet.error("STATE_DISCONNECT_SOURCE_INVALID")
+                    skynet.error("STATE_GATEWAY_NOT_BOUND")
                 end
                 return
             end

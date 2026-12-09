@@ -40,7 +40,7 @@ skynet.start(function()
         cluster.send(
             battle_process_config.cluster.gateway_node,
             target,
-            "send_data",
+            "send_response",
             {
                 gateway_epoch = message.gateway_epoch,
                 connection_id = message.connection_id,

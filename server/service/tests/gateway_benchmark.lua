@@ -19,7 +19,7 @@ skynet.start(function()
         request_count = request_count + 1
         if message.data.map_id == 0xFFFFFFFE then
             --- 只在所有自然测量与周转结束后由runner调用；强制GC不计入吞吐或正常释放指标。
-            skynet.send(source, "lua", "close",
+            skynet.send(gateway, "lua", "close",
             {
                 gateway_epoch = message.gateway_epoch, connection_id = message.connection_id,
             })
@@ -38,7 +38,7 @@ skynet.start(function()
             return
         end
         response_count = response_count + 1
-        skynet.send(source, "lua", "send_data",
+        skynet.send(gateway, "lua", "send_data",
         {
             gateway_epoch = message.gateway_epoch,
             connection_id = message.connection_id,

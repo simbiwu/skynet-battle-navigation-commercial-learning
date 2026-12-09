@@ -39,7 +39,7 @@ end
 local function reply(route, response)
     module_state.diagnostics.gateway_messages_attempted =
         module_state.diagnostics.gateway_messages_attempted + 1
-    local ok, err = pcall(cluster.send, frame_sync_config.gateway_node, "@frame_proxy", "send_data",
+    local ok, err = pcall(cluster.send, frame_sync_config.gateway_node, "@frame_proxy", "send_response",
     {
         gateway_epoch = route.gateway_epoch,
         connection_id = route.connection_id,

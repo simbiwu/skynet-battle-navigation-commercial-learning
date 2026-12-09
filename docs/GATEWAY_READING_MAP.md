@@ -82,3 +82,7 @@ server/tests/gateway_async_integration.py
 ```
 
 先运行握手状态机和 Proxy 合同测试，再运行真实 TCP/WS 集成测试。聚焦测试不能替代容量、长期 soak 或 IL2CPP 验证。
+
+## 多 Worker 收发接入
+
+FlyWow Worker 以 `send_data` 直接投递本地 Handler／Proxy，来源 handle 不用于判断业务方向。所有回复、Push、广播与关闭统一发给 Gateway handle，Gateway 维护连接到 Worker 的路由。远端 Battle 向本地 Proxy 回包使用 `send_response`，Proxy 再以 `send_data` 投递 Gateway。断开仍使用 `gateway_disconnect`，Proxy 转发给 Battle 的命令仍为 `disconnect`。Gateway Proxy 与 Battle 的内部回包命令需一起部署，客户端 Envelope 和业务协议字段保持原合同。
