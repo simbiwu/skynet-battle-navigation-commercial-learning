@@ -167,10 +167,10 @@ local function shutdown()
     skynet.error("LESSON3_SHUTDOWN_COMPLETE profile=", module_state.profile,
         " role=", module_state.role)
     local flush_ok, flush_result = pcall(require("flywow_logger").flush)
-    if not flush_ok then
+    if not flush_ok or not flush_result.ok then
         failure_count = failure_count + 1
         if first_failure == nil then
-            first_failure = "FlyWow Logger flush failed: " .. tostring(flush_result)
+            first_failure = "FlyWow Logger flush failed: " .. tostring(type(flush_result) == "table" and flush_result.message or flush_result)
         end
     end
     if failure_count > 0 then
