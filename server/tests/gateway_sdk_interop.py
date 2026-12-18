@@ -31,7 +31,7 @@ def main():
         print('GATEWAY_SDK_INTEROP_OK')
         if args.serve_browser:
             # 仅本机验收；阻塞到调用者Ctrl+C，finally回收HTTP和Skynet进程。
-            handler = partial(SimpleHTTPRequestHandler, directory=str(framework / 'gateway/h5'))
+            handler = partial(SimpleHTTPRequestHandler, directory=str(framework / 'gateway/clients/h5'))
             with ThreadingHTTPServer(('127.0.0.1', 19023), handler) as server:
                 print('BROWSER_INTEROP_READY http://localhost:19023/example.html', flush=True)
                 try:

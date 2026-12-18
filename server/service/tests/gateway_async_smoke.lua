@@ -27,7 +27,13 @@ skynet.start(function()
             })
             return
         end
-        local response = { result = marker == 5 and 7 or 1, map_id = marker }
+        -- SDK 会核对响应的地图版本。测试服务没有地图仓库，直接回传请求版本。
+        local response =
+        {
+            result = marker == 5 and 7 or 1,
+            map_id = marker,
+            map_version = message.data.map_version,
+        }
         if marker == 3 then response.result = {} end
         skynet.send(gateway, "lua", "send_data",
         {
